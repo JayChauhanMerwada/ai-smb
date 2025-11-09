@@ -1,0 +1,114 @@
+services:
+  # ============ BACKEND (FastAPI) ============
+  backend:
+    build:
+      context: ./backend
+      dockerfile: Dockerfile
+    container_name: ai-pm-backend
+    ports:
+      - "8000:8000"
+    environment:
+      - DATABASE_URL=postgresql://aipm:aipm_pass@db:5432/ai_pm
+      - REDIS_URL=redis://redis:6379
+      - OLLAMA_URL=http://ollama:11434
+      - SECRET_KEY=your-secret-key-here
+      - ENVIRONMENT=development
+    depends_on:
+      - db
+      - redis
+      - ollama
+    volumes:
+      - ./backend:/app
+    networks:
+      - ai-pm-network
+    command: uvicorn main:app --host 0.0.0.0 --port 8000 --reload
+
+  # ============ FRONTEND (Next.js) ============
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    container_name: ai-pm-frontend
+    ports:
+      - "3000:3000"
+    environment:
+      - NEXT_PUBLIC_API_URL=http://localhost:8000
+      - NODE_ENV=development
+      - HOSTNAME=0.0.0.0
+    depends_on:
+      - backend
+    volumes:
+      - ./frontend:/app
+      - /app/node_modules
+    networks:
+      - ai-pm-network
+    command: npm run dev -- -H 0.0.0.0
+
+  # ============ DATABASE (PostgreSQL) ============
+  db:
+    image: postgres:15-alpine
+    container_name: ai-pm-db
+    environment:
+      - POSTGRES_USER=aipm
+      - POSTGRES_PASSWORD=aipm_pass
+      - POSTGRES_DB=ai_pm
+      - PGDATA=/var/lib/postgresql/data/pgdata
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks:
+      - ai-pm-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U aipm"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # ============ REDIS (Message Queue) ============
+  redis:
+    image: redis:7-alpine
+    container_name: ai-pm-redis
+    ports:
+      - "6379:6379"
+    volumes:
+      - redis_data:/data
+    networks:
+      - ai-pm-network
+    command: redis-server --appendonly yes
+
+  # ============ OLLAMA (AI Runtime) ============
+  ollama:
+    image: ollama/ollama:latest
+    container_name: ai-pm-ollama
+    ports:
+      - "11434:11434"
+    environment:
+      - OLLAMA_NUM_PARALLEL=4
+    volumes:
+      - ollama_data:/root/.ollama
+    networks:
+      - ai-pm-network
+
+  # ============ CHROMADB (Vector Store) ============
+  chromadb:
+    image: chromadb/chroma:latest
+    container_name: ai-pm-chromadb
+    ports:
+      - "8001:8000"
+    environment:
+      - ALLOW_RESET=TRUE
+    volumes:
+      - chromadb_data:/chroma
+    networks:
+      - ai-pm-network
+
+networks:
+  ai-pm-network:
+    driver: bridge
+
+volumes:
+  postgres_data:
+  redis_data:
+  ollama_data:
+  chromadb_data:
